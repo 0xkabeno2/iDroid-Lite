@@ -1061,6 +1061,8 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         else uid = other.euid, gid = other.egid;
       }
       int e = proc::assume_identity(uid, gid);
+      if (e) logf("ikernel: settid(%#x, %#x) refused (%d): thread acts as %u/%u", uid, gid, e,
+                  proc::cred().euid, proc::cred().egid);
       ILOG(kTrap, "  thread cred uid %u gid %u: %d", proc::cred().euid, proc::cred().egid, e);
       *out = e ? Sys::fail(e) : Sys::ok();
       return true;

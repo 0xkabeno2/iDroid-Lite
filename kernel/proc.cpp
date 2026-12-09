@@ -625,12 +625,16 @@ Cred& cred() { return assumed() ? t_cred : self().cred; }
 
 int assume_identity(uint32_t uid, uint32_t gid) {
   constexpr uint32_t kNone = 0xffffffffu;
-  if (uid == kNone && gid == kNone) {  // back to the process's (XNU: only when assuming one)
+  // As XNU's kern_settid: the process must be the superuser, and a uid of KAUTH_UID_NONE
+  // goes back to the process's identity whatever the gid (iDroid-Lite: this took both
+  // none before, and MobileInstallationHelperService's way back, with a gid, aborted it).
+  if (self().cred.euid != 0) return d::EPERM_;
+  if (uid == kNone) {  // back to the process's (only when assuming one)
     if (!assumed()) return d::EPERM_;
     t_assumed_by = 0;
     return 0;
   }
-  if (assumed() || self().cred.euid != 0) return d::EPERM_;  // no nesting; superuser only
+  if (assumed()) return d::EPERM_;  // no nesting
   t_cred = self().cred;
   if (uid != kNone) t_cred.ruid = t_cred.euid = t_cred.svuid = uid;
   if (gid != kNone) t_cred.rgid = t_cred.egid = t_cred.svgid = gid;
