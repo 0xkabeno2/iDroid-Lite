@@ -56,9 +56,17 @@ final class LogPanel {
         share.setText(R.string.share_logs);
         share.setAllCaps(false);
         share.setOnClickListener(v -> share());
+        Button save = new Button(a);
+        save.setText("\u25BC");  // the full log, uncut, as a .txt in Downloads
+        save.setContentDescription("Save full log to Downloads");
+        save.setOnClickListener(v -> saveFull());
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(share, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.addView(save, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         box.addView(state);
         box.addView(tail);
-        box.addView(share, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        box.addView(row, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         box.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -116,9 +124,54 @@ final class LogPanel {
         handler.postDelayed(this::tick, EVERY_MS);
     }
 
-    private void share() {
+    /** The whole ikernel.log, uncut, after the same header and event summary as Share logs. */
+    private void saveFull() {
         File home = Kernel.home(activity);
-        StringBuilder b = new StringBuilder();
+        File log = new File(home, "ikernel.log");
+        String name = "idroid-lite-log-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                .format(new java.util.Date()) + ".txt";
+        String where;
+        try {
+            java.io.OutputStream out;
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                android.net.Uri uri = activity.getContentResolver().insert(
+                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) throw new java.io.IOException("no Downloads entry");
+                out = activity.getContentResolver().openOutputStream(uri);
+                where = "Downloads/" + name;
+            } else {
+                File dir = activity.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+                File f = new File(dir, name);
+                out = new java.io.FileOutputStream(f);
+                where = f.getPath();
+            }
+            try (java.io.OutputStream o = out) {
+                StringBuilder b = new StringBuilder();
+                header(b, home);
+                b.append("\n=== ikernel events, whole log (count x first seen) ===\n").append(events(log, 200));
+                b.append("\n=== ikernel.log, whole (").append(log.length()).append(" bytes) ===\n");
+                o.write(b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (log.exists()) {
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(log)) {
+                        byte[] buf = new byte[1 << 16];
+                        for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            where = null;
+            android.widget.Toast.makeText(activity, "Could not save the log: " + e.getMessage(),
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+        if (where != null)
+            android.widget.Toast.makeText(activity, "Saved " + where, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void header(StringBuilder b, File home) {
         String version = "?";
         try {
             version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
@@ -136,6 +189,12 @@ final class LogPanel {
         for (String m : marks) if (new File(home, m).exists()) b.append("present: ").append(m).append('\n');
         File gpu = new File(home, "gpu-probe.log");
         if (gpu.exists()) b.append("\n=== gpu-probe.log (tail) ===\n").append(tailBytes(gpu, 4 * 1024));
+    }
+
+    private void share() {
+        File home = Kernel.home(activity);
+        StringBuilder b = new StringBuilder();
+        header(b, home);
         File log = new File(home, "ikernel.log");
         b.append("\n=== ikernel events, whole log (count x first seen) ===\n").append(events(log, 200));
         b.append("\n=== ikernel.log (").append(log.length()).append(" bytes) ===\n");
@@ -165,7 +224,7 @@ final class LogPanel {
                 new java.io.FileInputStream(f), java.nio.charset.StandardCharsets.UTF_8), 1 << 16)) {
             String line;
             while ((line = r.readLine()) != null) {
-                boolean keep = line.startsWith("ikernel:") || line.contains("'s message:")
+                boolean keep = line.startsWith("ikernel:") || line.contains("'s message:") || line.contains("'s abort cause:") || line.startsWith("  pc in ") || line.startsWith("  lr in ")
                         || (line.startsWith("[pid ") && (line.contains("rror") || line.contains("ail") || line.contains("abort")));
                 if (!keep) continue;
                 if (line.length() > 300) line = line.substring(0, 300);

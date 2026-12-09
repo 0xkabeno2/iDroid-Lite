@@ -385,9 +385,16 @@ void log_crash_messages() {
         for (uint32_t n = 0; n < nsects && 72 + (n + 1) * 80ull <= len; ++n) {
           const uint8_t* sect = cmds + at + 72 + n * 80;
           if (strncmp(reinterpret_cast<const char*>(sect), "__crash_info", 16) != 0) continue;
-          uint64_t addr, fields[5];
+          uint64_t addr, fields[8] = {};
           memcpy(&addr, sect + 32, 8);
-          if (!read_guest(addr, fields, sizeof fields)) continue;
+          if (!read_guest(addr, fields, 5 * sizeof(uint64_t))) continue;
+          // iDroid-Lite: version 5 adds abort_cause (libdispatch's crash code, among others).
+          if (fields[0] >= 5 && read_guest(addr + 40, fields + 5, 3 * sizeof(uint64_t)) && fields[7]) {
+            char path[256];
+            read_guest_string(base + info.path_offset, path, sizeof path);
+            const char* name = strrchr(path, '/');
+            logf("  %s's abort cause: %#llx", name ? name + 1 : path, (unsigned long long)fields[7]);
+          }
           static const char* const kNames[] = {nullptr, "message", "signature", "backtrace", "message 2"};
           for (int f = 1; f < 5; ++f) {
             if (!fields[f]) continue;
@@ -468,6 +475,60 @@ bool probe_hit(ucontext_t* uc) {
   return false;
 }
 
+// iDroid-Lite: which image of the shared cache an address is in, as name+offset, so a
+// crash report can be read without the device's own cache at hand.
+struct CacheImage { uint64_t address; uint32_t path_offset; };
+static int cache_images(CacheImage* out, int cap) {
+  const uint64_t base = loader::g_cache.base;
+  uint32_t images[2];
+  if (!base || !read_guest(base + 0x1c0, images, sizeof images) || images[1] > 20000) return 0;
+  struct Info { uint64_t address, mod_time, inode; uint32_t path_offset, pad; };
+  static Info all[20000];
+  if (!read_guest(base + images[0], all, images[1] * sizeof(Info))) return 0;
+  int n = 0;
+  for (uint32_t i = 0; i < images[1] && n < cap; ++i) out[n++] = {all[i].address, all[i].path_offset};
+  return n;
+}
+
+static void describe(const CacheImage* im, int n, uint64_t a, char* out, size_t cap) {
+  const CacheImage* best = nullptr;
+  for (int i = 0; i < n; ++i)
+    if (im[i].address <= a && (!best || im[i].address > best->address)) best = &im[i];
+  // Past the last image's end the guess is wrong; 64 MB is well over any one image.
+  if (!best || a - best->address > (64ull << 20)) { snprintf(out, cap, "?"); return; }
+  char path[256];
+  read_guest_string(loader::g_cache.base + best->path_offset, path, sizeof path);
+  const char* name = strrchr(path, '/');
+  snprintf(out, cap, "%s+%#llx", name ? name + 1 : path, (unsigned long long)(a - best->address));
+}
+
+static void log_where(ucontext_t* uc) {
+  auto& m = uc->uc_mcontext;
+  static CacheImage im[20000];
+  int n = cache_images(im, 20000);
+  char d[300];
+  describe(im, n, m.pc, d, sizeof d);
+  logf("  pc in %s", d);
+  describe(im, n, m.regs[30] & 0x0000007FFFFFFFFFull, d, sizeof d);
+  logf("  lr in %s", d);
+  uint64_t fp = m.regs[29];
+  for (int i = 0; i < 32 && vm::in_guest(fp) && (fp & 7) == 0; ++i) {
+    uint64_t f[2];
+    if (!read_guest(fp, f, sizeof f)) break;
+    describe(im, n, f[1] & 0x0000007FFFFFFFFFull, d, sizeof d);
+    logf("  frame %2d in %s", i, d);
+    if (f[0] <= fp) break;
+    fp = f[0];
+  }
+  uint32_t code[12];
+  if (read_guest(m.pc - 40, code, sizeof code)) {
+    char line[200];
+    int k = snprintf(line, sizeof line, "  code at pc-40:");
+    for (uint32_t c : code) k += snprintf(line + k, sizeof line - k, " %08x", c);
+    logf("%s", line);
+  }
+}
+
 void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
   auto& m = uc->uc_mcontext;
   if (sig == SIGTRAP || sig == SIGSEGV) kevent::dump_recent();
@@ -480,6 +541,7 @@ void crash_report(int sig, siginfo_t* si, ucontext_t* uc, const char* why) {
          (unsigned long long)(i + 2 < 31 ? m.regs[i + 2] : 0), i + 3,
          (unsigned long long)(i + 3 < 31 ? m.regs[i + 3] : 0));
   log_guest_frames(m.regs[29]);
+  log_where(uc);
   log_crash_messages();
 }
 
