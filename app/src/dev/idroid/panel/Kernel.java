@@ -36,6 +36,32 @@ final class Kernel {
     static final String LITE_CACHE_MARK =
             "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/idroid-lite-cache-2";
 
+    /**
+     * iDroid-Lite: fixes to a prepared cache made in place (`fwprep cache -patch-only`), once,
+     * at the next boot, with no new download: lite.11 makes the auth checks after xpac pass
+     * for sentinels again (SpringBoard's libdispatch brk loop).
+     */
+    static final String LITE_PATCH_MARK =
+            "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/idroid-lite-patch-3";
+
+    private static void patchCache(Context c, File home) {
+        File mark = new File(home, LITE_PATCH_MARK);
+        if (mark.exists()) return;
+        File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
+        try {
+            Process p = new ProcessBuilder(fwprep.getPath(), "cache", "-patch-only", mark.getParent())
+                    .redirectErrorStream(true)
+                    .redirectOutput(new File(home, "fwprep-patch.log"))
+                    .start();
+            if (p.waitFor(10, java.util.concurrent.TimeUnit.MINUTES) && p.exitValue() == 0) mark.createNewFile();
+            else Log.w(TAG, "cache patch failed (files/fwprep-patch.log)");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot patch the cache", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
         return new File(home(c), "root/sbin/launchd").exists() && new File(home(c), LITE_CACHE_MARK).exists();
@@ -54,6 +80,7 @@ final class Kernel {
         cmd.add(ikernel);
         cmd.add("--root");
         cmd.add(new File(home, "root").getPath());
+        patchCache(c, home);  // before anything maps the cache
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer
         java.util.List<String> gpu = Gpu.start(c, home);  // hardware rendering, where the GPU's host starts
         cmd.addAll(gpu);

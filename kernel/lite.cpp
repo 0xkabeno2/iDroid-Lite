@@ -46,8 +46,9 @@ bool rewrite_word(uint32_t w, uint32_t* out) {
     return true;
   }
   if ((w & 0xFFFFC000u) == 0xDAC10000u) { *out = kNop; return true; }                // pac*/aut*
-  if ((w & 0xFFFFFFE0u) == 0xDAC143E0u) { *out = 0x9240BC00u | d << 5 | d; return true; }  // xpaci
-  if ((w & 0xFFFFFFE0u) == 0xDAC147E0u) { *out = 0x9248DC00u | d << 5 | d; return true; }  // xpacd
+  // xpaci/xpacd: nothing is signed, so a canonical pointer (or a sentinel such as -2) is
+  // already its own stripped form; a mask would break the sentinels (tools/fwprep/v83.go).
+  if ((w & 0xFFFFFFE0u) == 0xDAC143E0u || (w & 0xFFFFFFE0u) == 0xDAC147E0u) { *out = kNop; return true; }
   if ((w & 0xFFE0FC00u) == 0x9AC03000u) { *out = 0xD2800000u | d; return true; }     // pacga
   if (is_ldra(w)) {                                                                   // ldraa/ldrab
     const int32_t off = ldra_offset(w);
@@ -244,11 +245,13 @@ bool emulate(ucontext_t* uc) {
     m.pc = next;
     what = "pac";
   } else if ((w & 0xFFFFFFE0u) == 0xDAC143E0u) {
-    set(d, x(d) & 0x0000FFFFFFFFFFFFull);
+    // The architecture's XPACI: the PAC field (bits 63:48 with TBI off) filled from bit 55.
+    set(d, (x(d) >> 55 & 1) ? x(d) | 0xFFFF000000000000ull : x(d) & 0x0000FFFFFFFFFFFFull);
     m.pc = next;
     what = "xpaci";
   } else if ((w & 0xFFFFFFE0u) == 0xDAC147E0u) {
-    set(d, x(d) & 0xFF00FFFFFFFFFFFFull);
+    // XPACD with the top byte kept: bits 54:48 filled from bit 55.
+    set(d, (x(d) >> 55 & 1) ? x(d) | 0x007F000000000000ull : x(d) & 0xFF80FFFFFFFFFFFFull);
     m.pc = next;
     what = "xpacd";
   } else if ((w & 0xFFE0FC00u) == 0x9AC03000u) {

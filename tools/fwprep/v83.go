@@ -19,8 +19,8 @@ import (
 //   braa/brab/braaz/brabz Xn(, Xm)        -> br Xn
 //   blraa/blrab/blraaz/blrabz Xn(, Xm)    -> blr Xn
 //   pacia..autdb, paciza..autdzb Xd(, Xn) -> nop
-//   xpaci Xd                              -> and Xd, Xd, #0x0000ffffffffffff
-//   xpacd Xd                              -> and Xd, Xd, #0xff00ffffffffffff (top byte kept)
+//   xpaci, xpacd Xd                       -> nop (nothing is ever signed, so a canonical
+//                                            pointer or sentinel is its own stripped form)
 //   pacga Xd, Xn, Xm                      -> mov Xd, #0 (the same code for every input)
 //   ldraa/ldrab Xt, [Xn, #off](!)         -> ldr/ldur Xt, [Xn, #off](!) where off fits
 //
@@ -46,12 +46,8 @@ func v83Rewrite(w uint32) (uint32, bool) {
 		return 0xD61F0000 | w&0x00200000 | w&0x3E0, true
 	case w&0xFFFFC000 == 0xDAC10000: // pacia..autdb, paciza..autdzb
 		return insNop, true
-	case w&0xFFFFFFE0 == 0xDAC143E0: // xpaci Xd
-		d := w & 31
-		return 0x9240BC00 | d<<5 | d, true
-	case w&0xFFFFFFE0 == 0xDAC147E0: // xpacd Xd
-		d := w & 31
-		return 0x9248DC00 | d<<5 | d, true
+	case w&0xFFFFFFE0 == 0xDAC143E0, w&0xFFFFFFE0 == 0xDAC147E0: // xpaci, xpacd Xd
+		return insNop, true
 	case w&0xFFE0FC00 == 0x9AC03000: // pacga Xd, Xn, Xm
 		return 0xD2800000 | w&31, true
 	case w&0xFF200400 == 0xF8200400: // ldraa, ldrab
@@ -99,7 +95,37 @@ func v83RewriteWords(code []byte) (done, left int) {
 			left++
 		}
 	}
+	done += fixAuthChecks(code)
 	return done, left
+}
+
+// fixAuthChecks: caches prepared by lite.1 to lite.10 made xpaci/xpacd an AND with a mask.
+// The compiler's check after an authenticated load,
+//
+//	mov Xa, Xb; xpac Xa; cmp Xb, Xa; b.eq ok; brk #0xc47x
+//
+// then fails for a sentinel with bit 55 set (libdispatch's -2: SpringBoard's crash loop),
+// which the real XPAC leaves as it is. In that sequence alone the AND becomes the NOP the
+// xpac now is; an AND outside it may be the code's own and stays.
+func fixAuthChecks(code []byte) (n int) {
+	for off := 4; off+12 <= len(code); off += 4 {
+		w := le.Uint32(code[off:])
+		a := w & 31
+		if w != 0x9248DC00|a<<5|a && w != 0x9240BC00|a<<5|a || a == 31 {
+			continue
+		}
+		mov := le.Uint32(code[off-4:])
+		if mov&0xFFE0FFE0 != 0xAA0003E0 || mov&31 != a {
+			continue
+		}
+		b := (mov >> 16) & 31
+		if le.Uint32(code[off+4:]) != 0xEB00001F|a<<16|b<<5 || le.Uint32(code[off+8:])&0xFF00001F != 0x54000000 {
+			continue
+		}
+		le.PutUint32(code[off:], insNop)
+		n++
+	}
+	return n
 }
 
 // rewriteV83Cache finds every image whose Mach-O header is in one of this cache file's

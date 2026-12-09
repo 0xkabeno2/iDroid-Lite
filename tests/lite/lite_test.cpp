@@ -131,9 +131,9 @@ void a76_tests() {
   { const uint32_t w[] = {pacia(0, 1), autdzb(0), kRet};
     both("pacia+autdzb (keys off)", w, 3, 0x123456789ull, 7, 0, 0x123456789ull, 2); }
   { const uint32_t w[] = {xpaci(0), kRet};
-    both("xpaci", w, 2, 0x00AB001234567890ull, 0, 0, 0x0000001234567890ull, 1); }
+    both("xpaci (sentinel -2 stays)", w, 2, 0xFFFFFFFFFFFFFFFEull, 0, 0, 0xFFFFFFFFFFFFFFFEull, 1); }
   { const uint32_t w[] = {xpacd(0), kRet};
-    both("xpacd (top byte kept)", w, 2, 0x5A12001234567890ull, 0, 0, 0x5A00001234567890ull, 1); }
+    both("xpacd (unsigned pointer stays)", w, 2, 0x0000001234567890ull, 0, 0, 0x0000001234567890ull, 1); }
   { const uint32_t w[] = {pacga(0, 1, 2), kRet};
     both("pacga", w, 2, 0x55, 1, 2, 0, 1); }
   { // braaz x1 to the second exit (offset 12)

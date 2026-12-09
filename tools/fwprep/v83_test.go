@@ -38,8 +38,8 @@ var v83Cases = []struct{ from, to string }{
 	{"autizb x5", "nop"},
 	{"autdza x6", "nop"},
 	{"autdzb x7", "nop"},
-	{"xpaci x16", "and x16, x16, #0x0000ffffffffffff"},
-	{"xpacd x0", "and x0, x0, #0xff00ffffffffffff"},
+	{"xpaci x16", "nop"},
+	{"xpacd x0", "nop"},
 	{"pacga x1, x2, x3", "mov x1, #0"},
 	{"ldraa x16, [x17]", "ldr x16, [x17]"},
 	{"ldrab x0, [x1, #8]", "ldr x0, [x1, #8]"},
@@ -245,5 +245,28 @@ func TestV83CacheKeepsCorecrypto(t *testing.T) {
 		} else if done != 2 || le.Uint32(text) != 0xD65F03C0 {
 			t.Errorf("%s: done %d, word %#08x", tc.id, done, le.Uint32(text))
 		}
+	}
+}
+
+// The auth check a lite.1..lite.10 cache carries (libdispatch+0x1cc6c on iOS 27.2.1): its AND
+// becomes a NOP; the same AND anywhere else stays.
+func TestFixAuthChecks(t *testing.T) {
+	check := []uint32{0xAA1003F1, 0x9248DE31, 0xEB11021F, 0x54000040, 0xD4388E40}
+	buf := make([]byte, 4*len(check))
+	for i, w := range check {
+		le.PutUint32(buf[4*i:], w)
+	}
+	if n := fixAuthChecks(buf); n != 1 || le.Uint32(buf[4:]) != insNop {
+		t.Fatalf("check: fixed %d, word %#08x", n, le.Uint32(buf[4:]))
+	}
+	if n := fixAuthChecks(buf); n != 0 {
+		t.Fatalf("second pass fixed %d", n)
+	}
+	other := []uint32{0xAA1003F1, 0x9248DE31, 0xF9400000, 0x54000040, 0xD503201F}
+	for i, w := range other {
+		le.PutUint32(buf[4*i:], w)
+	}
+	if n := fixAuthChecks(buf); n != 0 {
+		t.Fatalf("plain AND changed")
 	}
 }
