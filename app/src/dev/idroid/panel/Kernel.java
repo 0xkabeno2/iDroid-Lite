@@ -28,9 +28,17 @@ final class Kernel {
         return c.getFilesDir();
     }
 
+    /**
+     * iDroid-Lite: a shared cache prepared before corecrypto was kept as built (lite.4 and
+     * earlier) fails corecrypto's self test at boot; without this mark (tools/fwprep cache.go)
+     * the firmware counts as absent, and the guide downloads and prepares it again.
+     */
+    static final String LITE_CACHE_MARK =
+            "root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/idroid-lite-cache-2";
+
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
-        return new File(home(c), "root/sbin/launchd").exists();
+        return new File(home(c), "root/sbin/launchd").exists() && new File(home(c), LITE_CACHE_MARK).exists();
     }
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */

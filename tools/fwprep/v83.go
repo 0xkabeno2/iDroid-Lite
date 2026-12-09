@@ -1,5 +1,10 @@
 package main
 
+import (
+	"bytes"
+	"strings"
+)
+
 // iDroid-Lite: the firmware's arm64e code on an Armv8.2 processor.
 //
 // Mid-range phones (Cortex-A76/A77/A78 with A55) have no PAuth and no JSCVT. ikernel runs
@@ -21,6 +26,10 @@ package main
 //
 // What does not fit (an ldraa with a far negative offset, fjcvtzs) ikernel emulates when it
 // traps (kernel/lite.cpp). Only sections that hold instructions are rewritten, never data.
+//
+// corecrypto is left as Apple built it: its FIPS power-on self test (FIPS_POST, at boot)
+// checks an HMAC of its own code, which any rewrite there breaks, and launchd then stops
+// the boot. Its Armv8.3 instructions trap and are emulated instead (kernel/lite.cpp).
 
 const (
 	insNop = 0xD503201F
@@ -118,6 +127,9 @@ func rewriteV83Cache(b []byte) (done, left int) {
 				continue
 			}
 			cmds := b[off+32 : off+32+uint64(sizeofcmds)]
+			if keepAsBuilt(dylibID(cmds, ncmds)) {
+				continue
+			}
 			for i, at := uint32(0), uint32(0); i < ncmds && at+8 <= sizeofcmds; i++ {
 				cmd, size := le.Uint32(cmds[at:]), le.Uint32(cmds[at+4:])
 				if size < 8 || at+size > sizeofcmds {
@@ -146,4 +158,31 @@ func rewriteV83Cache(b []byte) (done, left int) {
 		}
 	}
 	return done, left
+}
+
+// keepAsBuilt: the images whose code stays byte for byte as built (their own integrity checks).
+func keepAsBuilt(id string) bool {
+	return strings.HasSuffix(id, "/libcorecrypto.dylib")
+}
+
+// dylibID gives the install name in an image's LC_ID_DYLIB, or "".
+func dylibID(cmds []byte, ncmds uint32) string {
+	for i, at := uint32(0), uint32(0); i < ncmds && int(at)+8 <= len(cmds); i++ {
+		cmd, size := le.Uint32(cmds[at:]), le.Uint32(cmds[at+4:])
+		if size < 8 || int(at+size) > len(cmds) {
+			break
+		}
+		if cmd == 0xD && size >= 24 { // LC_ID_DYLIB
+			name := le.Uint32(cmds[at+8:])
+			if name < size {
+				n := cmds[at+name : at+size]
+				if z := bytes.IndexByte(n, 0); z >= 0 {
+					n = n[:z]
+				}
+				return string(n)
+			}
+		}
+		at += size
+	}
+	return ""
 }

@@ -189,3 +189,61 @@ func TestV83Cache(t *testing.T) {
 		t.Errorf("second pass rewrote %d", done)
 	}
 }
+
+// corecrypto's image (by its LC_ID_DYLIB) keeps its code byte for byte: FIPS_POST checks it.
+func TestV83CacheKeepsCorecrypto(t *testing.T) {
+	for _, tc := range []struct {
+		id   string
+		kept bool
+	}{{"/usr/lib/system/libcorecrypto.dylib", true}, {"/usr/lib/system/libsystem_c.dylib", false}} {
+		b := make([]byte, 0x8000)
+		copy(b, "dyld_v1  arm64e")
+		le.PutUint32(b[0x10:], 0x100)
+		le.PutUint32(b[0x14:], 1)
+		m := b[0x100:]
+		le.PutUint64(m, 0x180000000)
+		le.PutUint64(m[8:], 0x4000)
+		le.PutUint64(m[16:], 0x4000)
+		le.PutUint32(m[24:], 5)
+		le.PutUint32(m[28:], 5)
+		idSize := uint32(24 + len(tc.id) + 1)
+		idSize = (idSize + 7) &^ 7
+		seg := uint32(72 + 80)
+		h := b[0x4000:]
+		le.PutUint32(h, 0xFEEDFACF)
+		le.PutUint32(h[4:], 0x0100000C)
+		le.PutUint32(h[12:], 6)
+		le.PutUint32(h[16:], 2)
+		le.PutUint32(h[20:], seg+idSize)
+		c := h[32:]
+		le.PutUint32(c, 0x19)
+		le.PutUint32(c[4:], seg)
+		copy(c[8:], "__TEXT")
+		le.PutUint32(c[64:], 1)
+		s := c[72:]
+		copy(s, "__text")
+		copy(s[16:], "__TEXT")
+		le.PutUint64(s[32:], 0x180001000)
+		le.PutUint64(s[40:], 8)
+		le.PutUint32(s[64:], 0x80000400)
+		d := c[seg:]
+		le.PutUint32(d, 0xD)
+		le.PutUint32(d[4:], idSize)
+		le.PutUint32(d[8:], 24)
+		copy(d[24:], tc.id)
+		if got := dylibID(c[:seg+idSize], 2); got != tc.id {
+			t.Fatalf("dylibID = %q, want %q", got, tc.id)
+		}
+		text := b[0x5000:]
+		le.PutUint32(text, 0xD65F0FFF)   // retab
+		le.PutUint32(text[4:], 0xDAC10230) // pacia
+		done, _ := rewriteV83Cache(b)
+		if tc.kept {
+			if done != 0 || le.Uint32(text) != 0xD65F0FFF || le.Uint32(text[4:]) != 0xDAC10230 {
+				t.Errorf("%s: rewritten (done %d)", tc.id, done)
+			}
+		} else if done != 2 || le.Uint32(text) != 0xD65F03C0 {
+			t.Errorf("%s: done %d, word %#08x", tc.id, done, le.Uint32(text))
+		}
+	}
+}

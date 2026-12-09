@@ -213,8 +213,16 @@ func prepareCache(dir string, progress func(done, total int)) error {
 	}
 	close(next)
 	wg.Wait()
+	if failure == nil {
+		// iDroid-Lite: this preparation keeps corecrypto as built (v83.go); the app asks for
+		// the firmware again where a cache lacks this mark.
+		failure = os.WriteFile(filepath.Join(dir, LiteCacheMark), []byte("2\n"), 0o644)
+	}
 	return failure
 }
+
+// LiteCacheMark names the file a cache prepared by this fwprep carries (Kernel.java).
+const LiteCacheMark = "idroid-lite-cache-2"
 
 func prepareCacheFile(path string) error {
 	return mapFile(path, func(b []byte) error {
