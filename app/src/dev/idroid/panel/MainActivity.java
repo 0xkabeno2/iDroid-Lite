@@ -20,6 +20,7 @@ public final class MainActivity extends Activity {
     private AudioLink sound;
     private PanelView panel;
     private HomeReady homeReady;
+    private LogPanel logs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,7 +42,10 @@ public final class MainActivity extends Activity {
         link = new PanelLink(panel);
         panel.setLink(link);
         homeReady = new HomeReady(this, panel);
-        setContentView(panel);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.addView(panel);
+        logs = new LogPanel(this, panel, root);
+        setContentView(root);
         if (android.os.Build.VERSION.SDK_INT >= 34) followBackGestures();
         else if (android.os.Build.VERSION.SDK_INT >= 33) takeBack();
         if (savedInstanceState == null) Installer.handle(this, getIntent());  // IPA files (InstallActivity)
@@ -149,6 +153,7 @@ public final class MainActivity extends Activity {
                 panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
         }, "boot").start();
         link.start();
+        logs.start();
         sound = new AudioLink();
         sound.start();
     }
@@ -156,6 +161,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         sound.stop();
+        logs.stop();
         link.stop();
         homeReady.stop();
         link = new PanelLink(panel);

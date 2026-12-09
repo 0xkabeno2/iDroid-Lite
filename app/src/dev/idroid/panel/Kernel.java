@@ -87,6 +87,12 @@ final class Kernel {
         return args;
     }
 
+    /** iDroid-Lite: the exit code of the ikernel this app process started, once it has ended; else null. */
+    static synchronized Integer exitCode() {
+        if (process == null || process.isAlive()) return null;
+        return process.exitValue();
+    }
+
     /** Powers the phone off: ends every guest process. */
     static synchronized void shutdown() {
         killAll();

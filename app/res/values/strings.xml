@@ -3,6 +3,9 @@
     <!-- The panel, while iOS is not on it yet. -->
     <string name="status_first_boot">Starting iOS for the first time</string>
     <string name="status_first_boot_detail">This takes about a minute. Later starts are faster.</string>
+    <string name="share_logs">Share logs</string>
+    <string name="log_kernel_running">ikernel running · %1$d min %2$02d s · log %3$d KB</string>
+    <string name="log_kernel_ended">ikernel ended (exit code %1$d). Tap Share logs.</string>
     <string name="status_failed">iOS did not start</string>
     <string name="status_failed_detail">Its log is files/ikernel.log</string>
 
