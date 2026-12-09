@@ -170,6 +170,29 @@ final class Gpu {
         }
     }
 
+    /**
+     * The probe's last words (files/gpu-probe.log), for setup to show where the GPU refused:
+     * the library names what this device's Vulkan driver lacks.
+     */
+    static String probeTail(Context c, int lines) {
+        File log = new File(Kernel.home(c), "gpu-probe.log");
+        try (RandomAccessFile r = new RandomAccessFile(log, "r")) {
+            long n = Math.min(r.length(), 4096);
+            r.seek(r.length() - n);
+            byte[] b = new byte[(int) n];
+            r.readFully(b);
+            String[] all = new String(b, java.nio.charset.StandardCharsets.UTF_8).trim().split("\n");
+            StringBuilder out = new StringBuilder();
+            for (int i = Math.max(0, all.length - lines); i < all.length; i++) {
+                if (out.length() > 0) out.append('\n');
+                out.append(all[i]);
+            }
+            return out.toString();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
     private static boolean says(File log, String what) {
         try (RandomAccessFile r = new RandomAccessFile(log, "r")) {
             byte[] b = new byte[(int) Math.min(r.length(), 65536)];

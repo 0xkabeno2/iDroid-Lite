@@ -3,8 +3,10 @@
 # What changes for an Armv8.2 processor is built here: ikernel (kernel/lite.cpp), fwprep
 # (tools/fwprep/v83.go, tested against LLVM's own encodings) and the app. The parts that run
 # inside iOS (the speaker's driver, the IPA installer) need Xcode and do not change: they are
-# taken from upstream's v0.1 release. The GPU path is left out: it is for Adreno GPUs, and
-# mid-range phones draw on the CPU.
+# taken from upstream's release (.upstream-release). So is the GPU path (gpu/README.md):
+# gpu-host, reims-vgpu's library and its compile helper are plain Armv8.0 code (checked
+# below), and iOS's Metal bundle speaks the wire version kernel/gpu.cpp does. Whether a
+# phone's Vulkan driver takes it is found on the phone (setup's Graphics step).
 #
 # Signing: the repository secret ANDROID_KEYSTORE (a debug.keystore, base64; store and key
 # password "android", alias "debug") signs every build with one key, so a new build installs
@@ -99,10 +101,27 @@ jobs:
           mkdir -p work/upstream build/guest-audio build/guest-installer
           gh release download "$UPSTREAM_TAG" -R tiann/iDroid -p '*.apk' -D work/upstream
           APK="$(ls work/upstream/*.apk | head -1)"
-          unzip -q -o "$APK" 'assets/audio/*' 'assets/installer/*' -d work/upstream/x
+          unzip -q -o "$APK" 'assets/audio/*' 'assets/installer/*' 'assets/gpu/*' \
+            'lib/arm64-v8a/libgpuhost.so' 'lib/arm64-v8a/libreims_vgpu.so' \
+            'lib/arm64-v8a/libreims_vgpu_compile.so' -d work/upstream/x
           cp -R work/upstream/x/assets/audio/iDroidAudio.driver build/guest-audio/
           cp work/upstream/x/assets/installer/idroid-installd build/guest-installer/
-          ls -R build/guest-audio build/guest-installer
+          # The GPU's host, where build-apk.sh looks for what scripts/build-gpu.sh builds.
+          X=work/upstream/x
+          mkdir -p build/gpu/host/bin build/gpu/host/lib build/gpu/bundle
+          cp $X/lib/arm64-v8a/libgpuhost.so build/gpu/host/bin/gpu-host
+          cp $X/lib/arm64-v8a/libreims_vgpu.so build/gpu/host/lib/libreims_vgpu.so
+          cp $X/lib/arm64-v8a/libreims_vgpu_compile.so build/gpu/host/bin/reims-vgpu-compile
+          cp -R $X/assets/gpu/reims-graphics.bundle build/gpu/bundle/
+          WIRE=$(grep -o 'kRgfxWireVersion = [0-9]*' kernel/gpu.cpp | grep -o '[0-9]*$' || true)
+          ls build/gpu/bundle/reims-graphics.bundle
+          if [ -n "$WIRE" ] && [ ! -e "build/gpu/bundle/reims-graphics.bundle/wire-version-$WIRE" ]; then
+            echo "::error::upstream's Metal bundle is not wire version $WIRE (kernel/gpu.cpp)"; exit 1
+          fi
+          # No Armv8.3+ instruction (PAC, fjcvtzs, RCPC2) in the GPU's programs.
+          python3 tools/lite/scan_v83.py build/gpu/host/bin/gpu-host build/gpu/host/lib/libreims_vgpu.so \
+            build/gpu/host/bin/reims-vgpu-compile
+          ls -R build/guest-audio build/guest-installer build/gpu/host
 
       - name: ikernel
         run: scripts/build.sh
@@ -121,8 +140,9 @@ jobs:
       - name: APK
         run: |
           scripts/build-apk.sh | tee build/apk.log
-          # Every part but the GPU's is in it.
-          if grep '^build-apk.sh: no' build/apk.log | grep -v 'no build/gpu'; then exit 1; fi
+          # Every part is in it, the GPU's too.
+          if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          unzip -l build/apk/idroid.apk | grep -E 'libgpuhost.so|libreims_vgpu.so|reims-graphics.bundle/Info.plist'
           NAME=iDroid-Lite-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-Lite-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"

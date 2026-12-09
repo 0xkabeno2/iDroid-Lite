@@ -234,6 +234,10 @@ public final class SetupActivity extends Activity {
         }
         int what = gpu == Gpu.Probe.YES ? R.string.gpu_ok : gpu == Gpu.Probe.NO_HOST ? R.string.gpu_no_host : R.string.gpu_refused;
         item(R.string.gpu_title, getString(what), gpu == Gpu.Probe.YES ? GREEN : AMBER);
+        if (gpu == Gpu.Probe.REFUSED) {
+            String why = Gpu.probeTail(this, 8);
+            if (!why.isEmpty()) text(body, why, 12, GREY);
+        }
     }
 
     private void background() {

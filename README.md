@@ -6,6 +6,7 @@
 - **Emulated where one instruction will not do:** `fjcvtzs`, an `ldraa` with a far offset, an app's JIT, `sb`, `cfinv` (SIGILL, `kernel/lite.cpp`). The first ones are logged as `lite: emulated ...` in `ikernel.log`.
 - **Linux 5.4+.** Upstream's 5.13 is only for `PR_PAC_SET_ENABLED_KEYS`, which a processor without PAuth does not need.
 - **Tuned for CPU drawing:** iOS draws 30 pictures a second where there is no GPU path (`--refresh 60` in `files/ikernel.args` brings 60 back), and `backboardd`, which draws, runs on the fastest cores (`--big PROGRAM` adds a program, `--big none` turns it off).
+- **GPU drawing where the phone's Vulkan driver takes it:** the GPU's host (reims-vgpu → Vulkan) comes from upstream's release, as plain Armv8.0 code. Setup's Graphics step probes it; where the driver refuses, it shows what the driver lacks (`files/gpu-probe.log`) and iOS draws on the CPU.
 - **Built on GitHub's Ubuntu runners** (`.github/workflows/apk.yml`); the parts that run inside iOS come from upstream's release.
 
 Requirements: arm64 with LSE and RCpc (Armv8.2), Linux 5.4+, 8 GB of memory, 50 GB of free storage. Work in progress, as upstream.
