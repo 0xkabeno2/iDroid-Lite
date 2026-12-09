@@ -131,3 +131,61 @@ func TestV83Rewrite(t *testing.T) {
 		}
 	}
 }
+
+// A cache file of one executable mapping holding one image: its __text is rewritten, its
+// __const (data that happens to look like retab) is not, and a second pass changes nothing.
+func TestV83Cache(t *testing.T) {
+	b := make([]byte, 0x8000)
+	copy(b, "dyld_v1  arm64e")
+	le.PutUint32(b[0x10:], 0x100) // mappingOffset
+	le.PutUint32(b[0x14:], 1)     // mappingCount
+	m := b[0x100:]
+	le.PutUint64(m, 0x180000000)
+	le.PutUint64(m[8:], 0x4000)
+	le.PutUint64(m[16:], 0x4000)
+	le.PutUint32(m[24:], 5) // maxprot r-x
+	le.PutUint32(m[28:], 5) // initprot r-x
+	h := b[0x4000:]
+	le.PutUint32(h, 0xFEEDFACF)
+	le.PutUint32(h[4:], 0x0100000C)
+	le.PutUint32(h[12:], 6)
+	le.PutUint32(h[16:], 1)
+	le.PutUint32(h[20:], 72+2*80)
+	c := h[32:]
+	le.PutUint32(c, 0x19)
+	le.PutUint32(c[4:], 72+2*80)
+	copy(c[8:], "__TEXT")
+	le.PutUint32(c[64:], 2)
+	sect := func(i int, name string, addr, size uint64, flags uint32) {
+		s := c[72+i*80:]
+		copy(s, name)
+		copy(s[16:], "__TEXT")
+		le.PutUint64(s[32:], addr)
+		le.PutUint64(s[40:], size)
+		le.PutUint32(s[64:], flags)
+	}
+	sect(0, "__text", 0x180001000, 16, 0x80000400)
+	sect(1, "__const", 0x180002000, 8, 0)
+	text, data := b[0x5000:], b[0x6000:]
+	for i, w := range []uint32{0xD65F0FFF, 0xDAC10230, 0x1E7E0000, 0xD503201F} { // retab, pacia, fjcvtzs, nop
+		le.PutUint32(text[i*4:], w)
+	}
+	le.PutUint32(data, 0xD65F0FFF)
+	le.PutUint32(data[4:], 0xDAC10230)
+	done, left := rewriteV83Cache(b)
+	if done != 2 || left != 1 {
+		t.Fatalf("done %d left %d, want 2 1", done, left)
+	}
+	want := []uint32{0xD65F03C0, 0xD503201F, 0x1E7E0000, 0xD503201F}
+	for i, w := range want {
+		if got := le.Uint32(text[i*4:]); got != w {
+			t.Errorf("__text word %d: %#08x, want %#08x", i, got, w)
+		}
+	}
+	if le.Uint32(data) != 0xD65F0FFF || le.Uint32(data[4:]) != 0xDAC10230 {
+		t.Errorf("__const was rewritten")
+	}
+	if done, _ := rewriteV83Cache(b); done != 0 {
+		t.Errorf("second pass rewrote %d", done)
+	}
+}

@@ -1,0 +1,63 @@
+# iDroid-Lite follows upstream: when tiann/iDroid publishes a new release, its tag is merged
+# into main, and the APK workflow builds, tests and releases it as <tag>-lite.1.
+#
+# Our workflows always stay ours (upstream's need a Mac runner). Any other conflict stops the
+# merge and opens an issue listing the files, for a person (or Hark) to resolve.
+name: Follow upstream
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Merge a new upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST="$(gh release view -R tiann/iDroid --json tagName -q .tagName)"
+          OURS="$(cat .upstream-release)"
+          if [ -z "$LATEST" ] || [ "$LATEST" = "$OURS" ]; then
+            echo "Up to date with upstream $OURS"; exit 0
+          fi
+          echo "Upstream $OURS -> $LATEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/tiann/iDroid.git
+          git fetch --no-tags upstream "refs/tags/$LATEST:refs/tags/upstream-$LATEST"
+          git merge --no-ff --no-commit "upstream-$LATEST" || true
+          # Our workflows stay ours: upstream's changes to them, and new ones, are dropped.
+          for f in $(git diff --name-only --diff-filter=U -- .github/workflows); do
+            git checkout --ours -- "$f" && git add "$f"
+          done
+          for f in $(git diff --cached --name-only --diff-filter=A -- .github/workflows); do
+            git rm -q -f -- "$f"
+          done
+          git checkout HEAD -- .github/workflows
+          CONFLICTS="$(git diff --name-only --diff-filter=U)"
+          if [ -n "$CONFLICTS" ]; then
+            git merge --abort
+            BODY="Upstream released $LATEST, and merging it into main conflicts in:"$'\n\n'"$(echo "$CONFLICTS" | sed 's/^/- /')"$'\n\n'"Resolve the merge of tiann/iDroid $LATEST, then the APK workflow releases it."
+            gh issue create --title "Upstream $LATEST: merge conflicts" --body "$BODY" || true
+            echo "::error::merge conflicts with upstream $LATEST"; exit 1
+          fi
+          echo "$LATEST" > .upstream-release
+          git add .upstream-release
+          git commit -q -m "Merge upstream $LATEST (tiann/iDroid)"
+          git push origin HEAD:main
+          gh workflow run apk.yml --ref main -f release_tag="$LATEST-lite.1"
