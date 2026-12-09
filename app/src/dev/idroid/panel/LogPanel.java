@@ -20,6 +20,8 @@ import java.io.RandomAccessFile;
  * iDroid-Lite: while iOS is not on the panel, the last lines of ikernel.log under it, whether
  * ikernel is still running, and a Share logs button (the logs as text, to any app), so a
  * boot that hangs or ends can be told apart and sent on without root or adb.
+ * Once iOS is on the panel a small Logs chip stays in the top corner: a tap pins the
+ * log over iOS (and unpins it), so logs can still be read and shared after iOS shows.
  */
 final class LogPanel {
     private static final long SHOW_AFTER_MS = 15_000, EVERY_MS = 2_000;
@@ -31,7 +33,8 @@ final class LogPanel {
     private final TextView state, tail;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long startedAt;
-    private boolean running;
+    private final Button chip;
+    private boolean running, pinned;
 
     LogPanel(Activity a, PanelView panel, FrameLayout root) {
         this.activity = a;
@@ -60,6 +63,22 @@ final class LogPanel {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(box, lp);
+        chip = new Button(a);
+        chip.setText("Logs");
+        chip.setAllCaps(false);
+        chip.setTextSize(11);
+        chip.setTextColor(0xFFFFD54F);
+        chip.setBackgroundColor(0x99000000);
+        chip.setMinHeight(0);
+        chip.setMinimumHeight(0);
+        chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        chip.setOnClickListener(v -> { pinned = !pinned; tick(); });
+        chip.setVisibility(View.GONE);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        cp.topMargin = dp(36);
+        cp.rightMargin = dp(8);
+        root.addView(chip, cp);
     }
 
     void start() {
@@ -75,9 +94,15 @@ final class LogPanel {
 
     private void tick() {
         if (!running) return;
+        handler.removeCallbacksAndMessages(null);
         boolean ios = panel.showsIos();
-        boolean show = !ios && System.currentTimeMillis() - startedAt >= SHOW_AFTER_MS;
+        boolean late = System.currentTimeMillis() - startedAt >= SHOW_AFTER_MS;
+        boolean show = late && (!ios || pinned);
         box.setVisibility(show ? View.VISIBLE : View.GONE);
+        chip.setVisibility(late && ios ? View.VISIBLE : View.GONE);
+        if (show) box.bringToFront();
+        chip.setText(show ? "Hide logs" : "Logs");
+        chip.bringToFront();
         if (show) {
             File log = new File(Kernel.home(activity), "ikernel.log");
             Integer exit = Kernel.exitCode();
