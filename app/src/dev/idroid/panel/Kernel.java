@@ -62,6 +62,74 @@ final class Kernel {
         }
     }
 
+    /**
+     * iDroid-Lite: iconservicesagent's icon store (index and data, mmapped) is left
+     * inconsistent by a crash or a failed reset (lite.11: a crash loop on a bad bucket count,
+     * blank icons). Removed at every boot, before iOS starts; iOS builds it again.
+     */
+    private static void resetIconCache(File var, StringBuilder report) {
+        java.util.List<File> parents = new java.util.ArrayList<>();
+        parents.add(new File(var, "mobile/Library/Caches"));
+        parents.add(new File(var, "root/Library/Caches"));
+        File[] groups = new File(var, "containers/Shared/SystemGroup").listFiles();
+        if (groups != null) for (File g : groups) parents.add(new File(g, "Library/Caches"));
+        for (File p : parents) {
+            File[] kids = p.listFiles();
+            if (kids == null) continue;
+            for (File k : kids) {
+                String n = k.getName();
+                if (n.equals("com.apple.IconsCache") || n.startsWith("com.apple.iconservices")) {
+                    boolean ok = deleteTree(k);
+                    report.append("lite: icon cache reset: ").append(k.getPath().substring(var.getPath().length()))
+                            .append(ok ? "" : " (not all removed)").append('\n');
+                }
+            }
+        }
+    }
+
+    private static boolean deleteTree(File f) {
+        boolean ok = true;
+        if (f.isDirectory() && !isLink(f)) {
+            File[] kids = f.listFiles();
+            if (kids != null) for (File k : kids) ok &= deleteTree(k);
+        }
+        return f.delete() && ok;
+    }
+
+    private static boolean isLink(File f) {
+        try {
+            return android.system.Os.lstat(f.getPath()).st_mode / 0010000 == 012;
+        } catch (ErrnoException e) {
+            return false;
+        }
+    }
+
+    /**
+     * iDroid-Lite: drawing on the CPU, the blur (Reduce Transparency) and the motion
+     * (Reduce Motion) cost the most. Both on by default, as a managed preference of the user
+     * (as fwprep sets SBDontLockEver); the file "lite-effects" beside the root keeps iOS's own.
+     */
+    private static void writeLiteDefaults(File var, StringBuilder report) {
+        File f = new File(var, "Managed Preferences/mobile/com.apple.Accessibility.plist");
+        if (new File(var.getParentFile().getParentFile().getParentFile(), "lite-effects").exists()) {
+            if (f.delete()) report.append("lite: effects as iOS sets them\n");
+            return;
+        }
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                + "<plist version=\"1.0\">\n<dict>\n"
+                + "\t<key>EnhancedBackgroundContrastEnabled</key>\n\t<true/>\n"
+                + "\t<key>ReduceMotionEnabled</key>\n\t<true/>\n"
+                + "</dict>\n</plist>\n";
+        f.getParentFile().mkdirs();
+        try (java.io.FileWriter w = new java.io.FileWriter(f, false)) {
+            w.write(xml);
+            report.append("lite: Reduce Transparency and Reduce Motion on\n");
+        } catch (IOException e) {
+            report.append("lite: cannot write ").append(f.getName()).append(": ").append(e.getMessage()).append('\n');
+        }
+    }
+
     /** Is the firmware's root file system in place (scripts/demo.sh puts it there)? */
     static boolean hasFirmware(Context c) {
         return new File(home(c), "root/sbin/launchd").exists() && new File(home(c), LITE_CACHE_MARK).exists();
@@ -81,6 +149,9 @@ final class Kernel {
         cmd.add("--root");
         cmd.add(new File(home, "root").getPath());
         patchCache(c, home);  // before anything maps the cache
+        StringBuilder report = new StringBuilder();
+        resetIconCache(new File(home, "root/private/var"), report);
+        writeLiteDefaults(new File(home, "root/private/var"), report);
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer
         java.util.List<String> gpu = Gpu.start(c, home);  // hardware rendering, where the GPU's host starts
         cmd.addAll(gpu);
@@ -91,10 +162,14 @@ final class Kernel {
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         try {
+            File log = new File(home, "ikernel.log");
+            try (java.io.FileWriter w = new java.io.FileWriter(log, false)) {
+                w.write(report.toString());
+            }
             process = new ProcessBuilder(cmd)
                     .directory(home)
                     .redirectErrorStream(true)
-                    .redirectOutput(new File(home, "ikernel.log"))
+                    .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
                     .start();
             Log.i(TAG, "booted: " + ikernel);
             return State.RUNNING;

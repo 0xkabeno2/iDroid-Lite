@@ -557,7 +557,17 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       // RENAME_SWAP 0x2 / RENAME_EXCL 0x4 -> Linux RENAME_EXCHANGE / RENAME_NOREPLACE
       unsigned lf = (fl & 0x2 ? 2u : 0u) | (fl & 0x4 ? 1u : 0u);
       if (fl & ~0x6u) ILOG(kMissing, "renameatx_np flags %#x", fl);
-      *out = host(lf ? syscall(SYS_renameat2, AT_FDCWD, hp, AT_FDCWD, hp2, lf) : rename(hp, hp2));
+      long rr = lf ? syscall(SYS_renameat2, AT_FDCWD, hp, AT_FDCWD, hp2, lf) : rename(hp, hp2);
+      int herr = errno;
+      *out = host(rr);
+      if (rr < 0) {
+        // iDroid-Lite: failed renames, always logged (the first 64): iconservicesagent's
+        // index reset ends in "rename from %@ to %@ with error: %d" and a crash loop.
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1, std::memory_order_relaxed) < 64)
+          logf("ikernel: rename %s -> %s flags %#x failed: host errno %d (pid %d %s)", hp, hp2, fl, herr,
+               proc::self_pid(), g_exe_path);
+      }
       return true;
     }
     case B_symlink: case B_symlinkat: {
