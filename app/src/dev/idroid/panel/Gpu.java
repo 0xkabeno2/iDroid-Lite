@@ -44,6 +44,9 @@ final class Gpu {
         String libs = c.getApplicationInfo().nativeLibraryDir;
         File host = new File(libs, "libgpuhost.so");
         if (!host.exists() || new File(home, "no-gpu").exists()) return Collections.emptyList();
+        // iDroid-Lite: a GPU setup's probe found refusing is not tried again at every boot
+        // (a host started only to fail costs the boot seconds). Setup's next probe asks again.
+        if (new File(home, REFUSED_MARK).exists()) return Collections.emptyList();
         File dir = new File(home, "gpu"), log = new File(home, "gpu-host.log");
         new File(dir, "tmp").mkdirs();
         try {
@@ -90,6 +93,20 @@ final class Gpu {
      * has taken the device. A few seconds; not on the main thread.
      */
     static Probe probe(Context c) {
+        Probe p = probeHost(c);
+        File mark = new File(Kernel.home(c), REFUSED_MARK);
+        try {
+            if (p == Probe.REFUSED) mark.createNewFile(); else mark.delete();
+        } catch (IOException e) {
+            Log.w(TAG, "cannot mark the GPU as refusing", e);
+        }
+        return p;
+    }
+
+    /** iDroid-Lite: beside the root while setup's last probe found the GPU refusing. */
+    static final String REFUSED_MARK = "gpu-refused";
+
+    private static Probe probeHost(Context c) {
         File host = new File(c.getApplicationInfo().nativeLibraryDir, "libgpuhost.so");
         if (!host.exists()) return Probe.NO_HOST;
         File dir = new File(Kernel.home(c), "gpu"), log = new File(Kernel.home(c), "gpu-probe.log");

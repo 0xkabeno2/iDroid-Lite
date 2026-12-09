@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y -qq g++-aarch64-linux-gnu qemu-user >/dev/null
       - name: Build the test (static, glibc)
         run: |
-          aarch64-linux-gnu-g++ -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter -static \
+          aarch64-linux-gnu-g++ -std=c++20 -O3 -march=armv8.2-a+rcpc -mno-outline-atomics -Wall -Wextra -Wno-unused-parameter -static \
             -o lite_test tests/lite/lite_test.cpp kernel/lite.cpp
       - name: Armv8.2 (cortex-a76) and Armv8.3+ (max)
         run: |
