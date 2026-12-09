@@ -1490,6 +1490,14 @@ static void dump_state() {
 }
 
 void dump_recent() {
+  // iDroid-Lite: a crash loop wrote megabytes of these and buried the crash lines;
+  // the first few are enough to read.
+  static std::atomic<int> dumps{0};
+  int n = dumps.fetch_add(1);
+  if (n >= 4) {
+    if (n == 4) logf("  (kevent state dumps after the 4th are left out)");
+    return;
+  }
   dump_state();
   uint32_t end = g_rec_next.load();
   uint32_t start = end > kRecs ? end - kRecs : 0;

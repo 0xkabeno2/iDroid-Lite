@@ -137,6 +137,7 @@ final class LogPanel {
         File gpu = new File(home, "gpu-probe.log");
         if (gpu.exists()) b.append("\n=== gpu-probe.log (tail) ===\n").append(tailBytes(gpu, 4 * 1024));
         File log = new File(home, "ikernel.log");
+        b.append("\n=== ikernel events, whole log (count x first seen) ===\n").append(events(log, 200));
         b.append("\n=== ikernel.log (").append(log.length()).append(" bytes) ===\n");
         if (log.length() <= 72 * 1024) {
             b.append(tailBytes(log, 72 * 1024));
@@ -149,6 +150,42 @@ final class LogPanel {
         send.putExtra(Intent.EXTRA_SUBJECT, "iDroid Lite logs");
         send.putExtra(Intent.EXTRA_TEXT, b.toString());
         activity.startActivity(Intent.createChooser(send, activity.getString(R.string.share_logs)));
+    }
+
+    /**
+     * Every ikernel line (crashes, aborts, refusals) and each crash's own message from the
+     * whole log, however big, with repeats folded: pids, addresses and thread numbers are
+     * ignored when telling two lines apart.
+     */
+    static String events(File f, int max) {
+        if (!f.exists()) return "(no file)\n";
+        java.util.LinkedHashMap<String, String> first = new java.util.LinkedHashMap<>();
+        java.util.HashMap<String, Integer> count = new java.util.HashMap<>();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(f), java.nio.charset.StandardCharsets.UTF_8), 1 << 16)) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                boolean keep = line.startsWith("ikernel:") || line.contains("'s message:")
+                        || (line.startsWith("[pid ") && (line.contains("rror") || line.contains("ail") || line.contains("abort")));
+                if (!keep) continue;
+                if (line.length() > 300) line = line.substring(0, 300);
+                String key = line.replaceAll("0x[0-9a-fA-F]+", "#").replaceAll("\\d+", "#");
+                Integer c = count.get(key);
+                if (c == null) {
+                    if (first.size() >= max) { count.merge("(more kinds left out)", 1, Integer::sum); continue; }
+                    first.put(key, line);
+                    count.put(key, 1);
+                } else count.put(key, c + 1);
+            }
+        } catch (Exception e) {
+            return "(cannot read: " + e + ")\n";
+        }
+        StringBuilder b = new StringBuilder();
+        for (java.util.Map.Entry<String, String> e : first.entrySet())
+            b.append(count.get(e.getKey())).append(" x ").append(e.getValue()).append('\n');
+        Integer more = count.get("(more kinds left out)");
+        if (more != null) b.append("(").append(more).append(" more lines of other kinds left out)\n");
+        return b.length() == 0 ? "(none)\n" : b.toString();
     }
 
     static String lastLines(File f, int n, int maxBytes) {
