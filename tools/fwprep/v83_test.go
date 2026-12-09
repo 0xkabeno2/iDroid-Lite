@@ -67,7 +67,7 @@ var known = map[string]uint32{
 }
 
 func assemble(t *testing.T, mc, src string) uint32 {
-	cmd := exec.Command(mc, "-triple=aarch64", "-mattr=+pauth,+jsconv", "-show-encoding")
+	cmd := exec.Command(mc, "-triple=aarch64", "-mattr=+v8.5a,+pauth,+jsconv,+lse,+rcpc", "-show-encoding")
 	cmd.Stdin = strings.NewReader(src + "\n")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 
 #include "../../kernel/lite.h"
@@ -28,14 +29,14 @@ using idroid::lite::rewrite_word;
 
 namespace {
 
-volatile int g_traps = 0;
+volatile sig_atomic_t g_traps = 0;
 int g_failed = 0;
 
 void on_sigill(int, siginfo_t*, void* ctx) {
-  ++g_traps;
+  g_traps = g_traps + 1;
   if (!idroid::lite::emulate(static_cast<ucontext_t*>(ctx))) {
     static const char m[] = "lite_test: an instruction lite::emulate does not know\n";
-    write(2, m, sizeof m - 1);
+    if (write(2, m, sizeof m - 1) < 0) {}
     _exit(3);
   }
 }
