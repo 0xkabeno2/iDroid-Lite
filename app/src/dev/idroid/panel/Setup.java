@@ -34,8 +34,11 @@ final class Setup {
     static final long STORAGE_NEEDED = 50_000_000_000L;
     /** Less memory than an 8 GB device reports (part of it is the kernel's and the GPU's). */
     static final long MEMORY_RECOMMENDED = 7L << 30;
-    /** The processor's features ikernel needs (README): LSE atomics, RCpc, JSCVT, PAuth. */
-    private static final String[] CPU_FEATURES = {"atomics", "lrcpc", "jscvt", "paca", "pacg"};
+    /**
+     * The processor's features ikernel needs: LSE atomics and RCpc. iDroid-Lite does without
+     * JSCVT and PAuth (an Armv8.2 processor: tools/fwprep/v83.go, kernel/lite.cpp).
+     */
+    private static final String[] CPU_FEATURES = {"atomics", "lrcpc"};
 
     private Setup() { }
 
@@ -93,12 +96,15 @@ final class Setup {
         return Os.uname().release;
     }
 
-    /** Linux 5.13 or later. */
+    /**
+     * Linux 5.4 or later. (Upstream asks 5.13 for PR_PAC_SET_ENABLED_KEYS, which a processor
+     * without PAuth does not need; fileports fall back to /proc where pidfd_getfd is missing.)
+     */
     static boolean kernelOk() {
         String[] v = kernelRelease().split("[.-]");
         try {
             int major = Integer.parseInt(v[0]), minor = Integer.parseInt(v[1]);
-            return major > 5 || (major == 5 && minor >= 13);
+            return major > 5 || (major == 5 && minor >= 4);
         } catch (RuntimeException e) {
             return true;
         }

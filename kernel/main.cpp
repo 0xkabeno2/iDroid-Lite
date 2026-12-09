@@ -13,6 +13,7 @@
 #include "hostlink.h"
 #include "commpage.h"
 #include "loader.h"
+#include "lite.h"
 #include "log.h"
 #include "path.h"
 #include "signals.h"
@@ -35,7 +36,7 @@ namespace {
 void usage() {
   fprintf(stderr,
           "usage: ikernel --root DIR [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
-          "[--panel-port N] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
+          "[--panel-port N] [--big PROGRAM|none] [--refresh HZ] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... "
           "[--scratch DIR] "
           "/guest/program [args...]\n");
   exit(2);
@@ -125,6 +126,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--gpu") && i + 1 < argc) gpu_host = argv[++i];
     else if (!strcmp(argv[i], "--gpu-not") && i + 1 < argc) gpu::keep_from(argv[++i]);
     else if (!strcmp(argv[i], "--scratch") && i + 1 < argc) scratch = argv[++i];
+    else if (!strcmp(argv[i], "--big") && i + 1 < argc) lite::add_big(argv[++i]);  // iDroid-Lite
     else if (!strcmp(argv[i], "--only") && i + 1 < argc) snprintf(g_log_only, sizeof g_log_only, "%s", argv[++i]);
     else usage();
   }

@@ -234,6 +234,7 @@ func prepareCacheFile(path string) error {
 				rewriteTpidrro(b, m)
 			}
 		}
+		rewriteV83Cache(b) // iDroid-Lite: Armv8.3 instructions for an Armv8.2 processor (v83.go)
 		_, err := applyCodePatches(b)
 		return err
 	})
@@ -272,6 +273,7 @@ func patchCache(dir string) error {
 			if !strings.HasPrefix(string(b[:7]), "dyld_v1") {
 				return nil
 			}
+			rewriteV83Cache(b) // idempotent: a cache prepared before iDroid-Lite gets it too
 			_, err := applyCodePatches(b)
 			return err
 		}); err != nil {

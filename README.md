@@ -1,3 +1,17 @@
+# iDroid Lite
+
+**iDroid for mid-range phones.** A fork of [tiann/iDroid](https://github.com/tiann/iDroid) for Armv8.2 processors (Cortex-A76/A77/A78 with A55: Dimensity 7020/8x00, Snapdragon 7-series, Exynos 1280/1380, Helio G99 and the like) that have no PAuth and no JSCVT, on Linux 5.4 or later.
+
+- **No traps on hot paths.** The firmware's arm64e code uses Armv8.3 instructions (`retab`, `braa`, `blraa`, `ldraa`, `pacia`, `autda`, `xpaci`, `pacga`). With the keys off, each does what an Armv8.0 instruction does: `fwprep` rewrites them once, in the prepared shared cache (`tools/fwprep/v83.go`), and `ikernel` does the same for every executable and dylib it maps (`kernel/lite.cpp`). Only sections that hold instructions are touched.
+- **Emulated where one instruction will not do:** `fjcvtzs`, an `ldraa` with a far offset, an app's JIT, `sb`, `cfinv` (SIGILL, `kernel/lite.cpp`). The first ones are logged as `lite: emulated ...` in `ikernel.log`.
+- **Linux 5.4+.** Upstream's 5.13 is only for `PR_PAC_SET_ENABLED_KEYS`, which a processor without PAuth does not need.
+- **Tuned for CPU drawing:** iOS draws 30 pictures a second where there is no GPU path (`--refresh 60` in `files/ikernel.args` brings 60 back), and `backboardd`, which draws, runs on the fastest cores (`--big PROGRAM` adds a program, `--big none` turns it off).
+- **Built on GitHub's Ubuntu runners** (`.github/workflows/apk.yml`); the parts that run inside iOS come from upstream's release.
+
+Requirements: arm64 with LSE and RCpc (Armv8.2), Linux 5.4+, 8 GB of memory, 50 GB of free storage. Work in progress, as upstream.
+
+---
+
 # iDroid
 
 iDroid runs the user space of an unmodified iOS firmware on Android: launchd, about two

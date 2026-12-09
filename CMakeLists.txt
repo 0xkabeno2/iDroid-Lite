@@ -37,6 +37,7 @@ add_executable(ikernel
   kernel/hostlink.cpp
   kernel/threads.cpp
   kernel/kevent.cpp
+  kernel/lite.cpp
 )
 target_include_directories(ikernel PRIVATE kernel)
 target_link_options(ikernel PRIVATE -static)

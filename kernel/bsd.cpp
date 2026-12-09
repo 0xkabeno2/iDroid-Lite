@@ -23,6 +23,7 @@
 #include "iokit.h"
 #include "darwin.h"
 #include "loader.h"
+#include "lite.h"
 #include "log.h"
 #include "memobj.h"
 #include "path.h"
@@ -218,6 +219,7 @@ Sys do_mmap(const uint64_t* a) {
     if (fstat(fd, &st) == 0 && st.st_size > off) {
       uint64_t in_file = static_cast<uint64_t>(st.st_size - off);
       loader::rewrite_tpidrro(addr, (in_file < len ? in_file : len) & ~3ull);
+      lite::rewrite_mapped(fd, static_cast<uint64_t>(off), addr, in_file < len ? in_file : len);
     }
     mprotect(r, len, prot);
   }

@@ -21,6 +21,7 @@
 #include "ipc.h"
 #include "kevent.h"
 #include "loader.h"
+#include "lite.h"
 #include "log.h"
 #include "path.h"
 #include "shm.h"
@@ -234,6 +235,7 @@ void exec_image(const char* path_in, const char* const* argv_in, const char* con
     const char* base = strrchr(path_buf, '/');
     prctl(PR_SET_NAME, base ? base + 1 : path_buf, 0, 0, 0);
     log_program(base ? base + 1 : path_buf);
+    lite::on_exec(base ? base + 1 : path_buf);
   }
 
   ILOG(kLoad, "exec %s: fd0 %s", path_buf, fcntl(0, F_GETFD) >= 0 ? "open" : "closed");

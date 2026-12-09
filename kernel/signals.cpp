@@ -22,6 +22,7 @@
 #include <linux/futex.h>
 
 #include "kevent.h"
+#include "lite.h"
 #include "loader.h"
 #include "log.h"
 #include "memobj.h"
@@ -611,7 +612,7 @@ extern "C" void idroid_signal_dispatch(int sig, siginfo_t* si, void* ctx) {
       return;
     }
     case SIGILL:
-      if (emulate_sysreg(uc)) return;
+      if (emulate_sysreg(uc) || lite::emulate(uc)) return;  // lite: Armv8.3+ on Armv8.2
       crash_report(sig, si, uc, "illegal instruction");
       break;
     case SIGTRAP:

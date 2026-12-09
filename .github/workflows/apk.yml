@@ -1,10 +1,14 @@
-# Builds the Android app with every part (ikernel, fwprep, the GPU path, the speaker's driver,
-# the IPA installer) on a Mac, as scripts/build-*.sh do by hand, and keeps it as the run's
-# artifact. A tag v* also puts it on that tag's release.
+# iDroid-Lite: builds the app on GitHub's Ubuntu runners, for mid-range (Armv8.2) phones.
 #
-# Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
-# project's key, so a build installs over the last one. Without it (pull requests from forks)
-# a key made for the run signs it; a tag will not be released that way.
+# What changes for an Armv8.2 processor is built here: ikernel (kernel/lite.cpp), fwprep
+# (tools/fwprep/v83.go, tested against LLVM's own encodings) and the app. The parts that run
+# inside iOS (the speaker's driver, the IPA installer) need Xcode and do not change: they are
+# taken from upstream's v0.1 release. The GPU path is left out: it is for Adreno GPUs, and
+# mid-range phones draw on the CPU.
+#
+# Signing: the repository secret ANDROID_KEYSTORE (a debug.keystore, base64; store and key
+# password "android", alias "debug") signs every build with one key, so a new build installs
+# over the last. Without it a key made for the run signs it.
 name: APK
 
 on:
@@ -23,53 +27,57 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  NDK_VERSION: 29.0.14206865
+  UPSTREAM_TAG: v0.1
+
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 120
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-
-      - name: Toolchains
-        run: |
-          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          test -d "$ANDROID_HOME/ndk/29.0.14206865"
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-          xcrun --sdk iphoneos --show-sdk-version
 
       - uses: actions/setup-go@v7
         with:
           go-version-file: tools/fwprep/go.mod
           cache-dependency-path: tools/fwprep/go.sum
 
-      # reims-vgpu's build (Rust) is most of the time: its dependencies and its target directory
-      # are kept between runs, per pinned sources and patches.
-      - uses: actions/cache@v6
+      - uses: actions/setup-java@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            work/src/reims-vgpu/target
-          key: gpu-${{ hashFiles('scripts/gpu-sources.sh', 'gpu/patches/*') }}
-          restore-keys: gpu-
+          distribution: temurin
+          java-version: '21'
 
-      - name: GPU sources
+      - name: Toolchains
         run: |
-          scripts/gpu-sources.sh
-          cd work/src/reims-vgpu
-          rustup toolchain install   # the one its rust-toolchain.toml names
-          rustup target add aarch64-linux-android
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build cmake llvm zip unzip >/dev/null
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses >/dev/null || true
+          "$SDKM" --install "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" >/dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          MC="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-mc"
+          [ -x "$MC" ] || MC="$(command -v llvm-mc || ls /usr/lib/llvm-*/bin/llvm-mc | sort -V | tail -1)"
+          echo "LLVM_MC=$MC" >> "$GITHUB_ENV"
+          "$MC" --version | head -2
+
+      - name: fwprep tests (Armv8.3 rewrite checked against llvm-mc)
+        run: cd tools/fwprep && go test ./...
+
+      - name: iOS-side parts from upstream ${{ env.UPSTREAM_TAG }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work/upstream build/guest-audio build/guest-installer
+          gh release download "$UPSTREAM_TAG" -R tiann/iDroid -p '*.apk' -D work/upstream
+          APK="$(ls work/upstream/*.apk | head -1)"
+          unzip -q -o "$APK" 'assets/audio/*' 'assets/installer/*' -d work/upstream/x
+          cp -R work/upstream/x/assets/audio/iDroidAudio.driver build/guest-audio/
+          cp work/upstream/x/assets/installer/idroid-installd build/guest-installer/
+          ls -R build/guest-audio build/guest-installer
 
       - name: ikernel
         run: scripts/build.sh
-      - name: Speaker driver and IPA installer (iOS)
-        run: |
-          scripts/build-audio.sh
-          scripts/build-installer.sh
-      - name: GPU library, Metal bundle, host
-        run: JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh lib bundle host
 
       - name: Signing key
         env:
@@ -78,8 +86,6 @@ jobs:
           mkdir -p build
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::error::a release needs the project's key (secret ANDROID_KEYSTORE)"; exit 1
           else
             echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
           fi
@@ -87,12 +93,12 @@ jobs:
       - name: APK
         run: |
           scripts/build-apk.sh | tee build/apk.log
-          # Every part is in it: build-apk.sh only warns about a missing one.
-          if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
-          NAME=iDroid-${GITHUB_REF_NAME//\//-}
-          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
+          # Every part but the GPU's is in it.
+          if grep '^build-apk.sh: no' build/apk.log | grep -v 'no build/gpu'; then exit 1; fi
+          NAME=iDroid-Lite-${GITHUB_REF_NAME//\//-}
+          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-Lite-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
-          (cd out && shasum -a 256 "$NAME.apk" | tee "$NAME.apk.sha256")
+          (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v7
@@ -121,6 +127,6 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.apk --clobber
           else
-            gh release create "$TAG" out/*.apk --title "iDroid ${TAG#v}" --prerelease --generate-notes \
+            gh release create "$TAG" out/*.apk --title "iDroid Lite ${TAG#v}" --prerelease --generate-notes \
               --verify-tag
           fi

@@ -47,7 +47,11 @@ final class Kernel {
         cmd.add("--root");
         cmd.add(new File(home, "root").getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer
-        cmd.addAll(Gpu.start(c, home));  // hardware rendering, where the GPU's host starts
+        java.util.List<String> gpu = Gpu.start(c, home);  // hardware rendering, where the GPU's host starts
+        cmd.addAll(gpu);
+        // iDroid-Lite: drawing on the CPU, 30 pictures a second leave the processor to the
+        // rest of iOS (ikernel.args, after this, may say otherwise: the last --refresh wins).
+        if (gpu.isEmpty()) java.util.Collections.addAll(cmd, "--refresh", "30");
         cmd.addAll(lines(new File(home, "ikernel.args")));
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
